@@ -1,0 +1,9 @@
+# yaml-language-server: $schema=../vendor/symfony/routing/Loader/schema/routing.schema.json
+
+# Les routes de l'API sont declarees par attributs #[Route] sur les
+# controleurs de la couche UI (adapters entrants HTTP).
+controllers:
+    resource:
+        path: ../src/UI/Http/Controller/
+        namespace: App\UI\Http\Controller
+    type: attribute

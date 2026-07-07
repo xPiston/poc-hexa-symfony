@@ -1,0 +1,9 @@
+# Accelere le build : on n'envoie pas ces dossiers dans le contexte Docker
+# (ils sont soit montes en volume, soit reconstruits dans le conteneur).
+/vendor/
+/var/
+/node_modules/
+/frontend/node_modules/
+/frontend/dist/
+.git/
+.env.local

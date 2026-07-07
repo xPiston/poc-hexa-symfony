@@ -1,0 +1,47 @@
+# Regles de dependance entre couches (architecture hexagonale).
+# Deptrac ECHOUE si une couche importe une couche non autorisee.
+# Equivalent Symfony du test pest-plugin-arch de la version Laravel.
+deptrac:
+    paths:
+        - ./src
+    layers:
+        -
+            name: Domain
+            collectors:
+                - { type: directory, value: src/Domain/.* }
+        -
+            name: Application
+            collectors:
+                - { type: directory, value: src/Application/.* }
+        -
+            name: Infrastructure
+            collectors:
+                - { type: directory, value: src/Infrastructure/.* }
+        -
+            name: UI
+            collectors:
+                - { type: directory, value: src/UI/.* }
+        # Frameworks & libs tierces, reperees par leur namespace racine.
+        -
+            name: Framework
+            collectors:
+                - { type: classNameRegex, value: '#^(Symfony|Doctrine|Psr|Twig)\\#' }
+    ruleset:
+        # Le Domaine ne depend d'AUCUNE autre couche (ni Application, ni Framework).
+        Domain: ~
+        # L'Application ne connait que le Domaine.
+        Application:
+            - Domain
+        # Les adapters peuvent utiliser Domaine, Application et Framework.
+        Infrastructure:
+            - Domain
+            - Application
+            - Framework
+        # L'UI (adapters entrants) peut aussi utiliser l'Infrastructure : la
+        # securite (entite User) est un concern d'infrastructure legitimement
+        # consomme par l'adapter HTTP. L'invariant fort reste Domain/Application purs.
+        UI:
+            - Domain
+            - Application
+            - Infrastructure
+            - Framework

@@ -1,0 +1,107 @@
+services:
+  # ---------------------------------------------------------------------------
+  # PostgreSQL 16 : base de donnees (adapter sortant DoctrineBookingRepository)
+  # ---------------------------------------------------------------------------
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: app
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: secret
+    ports:
+      - "5433:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # ---------------------------------------------------------------------------
+  # PHP-FPM : execute Symfony (le meme coeur hexagonal + adapters Symfony)
+  # ---------------------------------------------------------------------------
+  app:
+    build:
+      context: .
+      dockerfile: docker/php/Dockerfile
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      APP_ENV: dev
+      APP_SECRET: 4f8c1e2b9a7d3f60c5e1a8b2d4f6091c
+      DATABASE_URL: "postgresql://app:secret@db:5432/app?serverVersion=16&charset=utf8"
+      MAILER_DSN: "smtp://mailpit:1025"
+    volumes:
+      - .:/var/www/html
+      # Volumes anonymes : isolent le vendor ET le cache Symfony (var/) Linux du
+      # conteneur de ceux de l'hote macOS (chemins absolus incompatibles).
+      - /var/www/html/vendor
+      - /var/www/html/var
+
+  # ---------------------------------------------------------------------------
+  # Nginx : sert l'API REST Symfony (adapter entrant HTTP) sur :8000
+  # ---------------------------------------------------------------------------
+  web:
+    image: nginx:1.27-alpine
+    depends_on:
+      - app
+    ports:
+      - "8080:80"
+    volumes:
+      - .:/var/www/html
+      - ./docker/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+
+  # ---------------------------------------------------------------------------
+  # Scheduler : declenche booking:expire-pending (adapter entrant CLI)
+  # ---------------------------------------------------------------------------
+  scheduler:
+    build:
+      context: .
+      dockerfile: docker/php/Dockerfile
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      APP_ENV: dev
+      APP_SECRET: 4f8c1e2b9a7d3f60c5e1a8b2d4f6091c
+      DATABASE_URL: "postgresql://app:secret@db:5432/app?serverVersion=16&charset=utf8"
+      MAILER_DSN: "smtp://mailpit:1025"
+      # Le scheduler ne bootstrappe PAS la base (c'est le role de "app").
+      BOOTSTRAP_DB: "0"
+    volumes:
+      - .:/var/www/html
+      - /var/www/html/vendor
+      - /var/www/html/var
+    command: sh -c "while true; do php bin/console booking:expire-pending; sleep 300; done"
+
+  # ---------------------------------------------------------------------------
+  # Mailpit : visualise les notifications email (adapter sortant MailerNotifier)
+  #   Interface web : http://localhost:8025 · SMTP : 1025
+  # ---------------------------------------------------------------------------
+  mailpit:
+    image: axllent/mailpit:latest
+    ports:
+      - "1026:1025"
+      - "8026:8025"
+
+  # ---------------------------------------------------------------------------
+  # Frontend : LA MEME SPA React que la version Laravel (contrat API identique)
+  # ---------------------------------------------------------------------------
+  frontend:
+    image: node:22-alpine
+    working_dir: /app
+    depends_on:
+      - web
+    environment:
+      VITE_API_URL: http://localhost:8080/api
+    ports:
+      - "5174:5173"
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    command: sh -c "npm install && npm run dev -- --host"
+
+volumes:
+  db-data:

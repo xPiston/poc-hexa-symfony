@@ -1,0 +1,9 @@
+parameters:
+    # Niveau MAX sur le coeur (domaine + use cases), comme la version Laravel.
+    # L'infrastructure/UI (couplees a Symfony/Doctrine) pourraient etre ajoutees
+    # a un niveau adapte.
+    level: max
+    paths:
+        - src/Domain
+        - src/Application
+    tmpDir: var/phpstan

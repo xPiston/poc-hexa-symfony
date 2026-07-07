@@ -1,0 +1,84 @@
+# yaml-language-server: $schema=../vendor/symfony/dependency-injection/Loader/schema/services.schema.json
+
+parameters:
+    # Regles metier du domaine (equivalent de config/booking.php cote Laravel).
+    booking.min_duration: 15
+    booking.max_duration: 480
+    booking.max_days_ahead: 30
+    booking.pending_expiration: 15
+    booking.penalty_threshold_hours: 24
+    booking.mail_from: 'no-reply@booking.test'
+
+services:
+    _defaults:
+        autowire: true
+        autoconfigure: true
+
+    # Enregistrement automatique des SERVICES applicatifs et d'infrastructure.
+    # On EXCLUT les objets de domaine purs (entites, VO, exceptions, ports,
+    # records Doctrine) : ce ne sont pas des services. On garde src/Domain/.../Service.
+    App\:
+        resource: '../src/'
+        exclude:
+            - '../src/Domain/Booking/Entity/'
+            - '../src/Domain/Booking/ValueObject/'
+            - '../src/Domain/Booking/Exception/'
+            - '../src/Domain/Booking/Port/'
+            - '../src/Domain/Shared/'
+            - '../src/Application/Booking/Exception/'
+            - '../src/Infrastructure/Persistence/Doctrine/Entity/'
+            # Adapters reserves aux tests (instancies a la main, pas des services) :
+            - '../src/Infrastructure/Persistence/InMemory/'
+            - '../src/Infrastructure/Clock/FixedClock.php'
+            - '../src/Infrastructure/Notification/RecordingNotifier.php'
+            - '../src/Kernel.php'
+
+    # =========================================================================
+    # COMPOSITION ROOT : on relie chaque PORT (interface du domaine) a son ADAPTER.
+    # C'est le seul endroit qui connait les deux cotes. Changer d'implementation
+    # se fait ici, sans toucher au domaine ni aux use cases.
+    # =========================================================================
+
+    # --- Ports SORTANTS -> adapters d'infrastructure ---
+    # public:true -> recuperables depuis le conteneur (utile aux tests d'integration).
+    App\Domain\Booking\Port\Out\BookingRepository:
+        alias: App\Infrastructure\Persistence\Doctrine\DoctrineBookingRepository
+        public: true
+    App\Domain\Booking\Port\Out\ResourceRepository:
+        alias: App\Infrastructure\Persistence\Doctrine\DoctrineResourceRepository
+        public: true
+    App\Domain\Booking\Port\Out\Clock:
+        alias: App\Infrastructure\Clock\SystemClock
+    App\Domain\Booking\Port\Out\Notifier:
+        alias: App\Infrastructure\Notification\MailerNotifier
+
+    # --- Ports ENTRANTS -> handlers applicatifs ---
+    App\Domain\Booking\Port\In\CreateBooking:
+        alias: App\Application\Booking\CreateBooking\CreateBookingHandler
+    App\Domain\Booking\Port\In\ConfirmBooking:
+        alias: App\Application\Booking\ConfirmBooking\ConfirmBookingHandler
+    App\Domain\Booking\Port\In\CancelBooking:
+        alias: App\Application\Booking\CancelBooking\CancelBookingHandler
+    App\Domain\Booking\Port\In\PromoteFromWaitlist:
+        alias: App\Application\Booking\PromoteFromWaitlist\PromoteFromWaitlistHandler
+    App\Domain\Booking\Port\In\ExpirePendingBookings:
+        alias: App\Application\Booking\ExpirePendingBookings\ExpirePendingBookingsHandler
+
+    # --- Value Objects de configuration (construits par factory) ---
+    App\Domain\Booking\ValueObject\BookingConstraints:
+        factory: ['App\Domain\Booking\ValueObject\BookingConstraints', 'create']
+        arguments:
+            $minDurationMinutes: '%booking.min_duration%'
+            $maxDurationMinutes: '%booking.max_duration%'
+            $maxDaysAhead: '%booking.max_days_ahead%'
+            $pendingExpirationMinutes: '%booking.pending_expiration%'
+
+    App\Domain\Booking\ValueObject\CancellationPolicy:
+        factory: ['App\Domain\Booking\ValueObject\CancellationPolicy', 'withThresholdHours']
+        arguments:
+            $hours: '%booking.penalty_threshold_hours%'
+
+    # Adresse d'expedition du MailerNotifier (le mailer est auto-injecte).
+    App\Infrastructure\Notification\MailerNotifier:
+        arguments:
+            $fromAddress: '%booking.mail_from%'
